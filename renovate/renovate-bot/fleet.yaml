@@ -3,7 +3,7 @@ defaultNamespace: renovate-bot
 helm:
   repo: https://docs.renovatebot.com/helm-charts
   chart: renovate
-  version: 47.14.3
+  version: 47.18.1
   releaseName: renovate
   values:
     envFrom:
