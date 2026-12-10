@@ -6,8 +6,8 @@ namespaceLabels:
   pod-security.kubernetes.io/enforce: privileged
 
 helm:
-  chart: oci://ghcr.io/webd97/charts/ansible-operator
-  version: 1.0.4
+  chart: oci://ghcr.io/cloudbending/charts/ansible-operator
+  version: 1.0.5
   releaseName: ansible-operator
   values:
     nodeLabels:
