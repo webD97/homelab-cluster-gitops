@@ -48,7 +48,8 @@ spec:
           # would need an apiserver change too.
           max_request_bytes: 1835008
           dropin: /etc/rancher/k3s/config.yaml.d/50-etcd-max-request-bytes.yaml
-          kubectl: k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml
+          # Absolute path: /usr/local/bin is not on the managed-ssh session's PATH.
+          kubectl: /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml
 
         tasks:
           # Run on every control-plane node, not just this one: the operator leaves unreachable
@@ -77,7 +78,7 @@ spec:
                 echo RESULT=unchanged
               else
                 mv -f "$f.new" "$f"
-                restorecon "$f" 2>/dev/null || true
+                /usr/sbin/restorecon "$f" 2>/dev/null || true
                 echo RESULT=changed
               fi
 
