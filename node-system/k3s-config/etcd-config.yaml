@@ -28,9 +28,6 @@ spec:
   # This restarts control-plane nodes, so a failed run waits for a person instead of retrying.
   # Retry with the ansible.cloudbending.dev/retry annotation.
   maxAttempts: 1
-  # Temporary: -vvvv makes ssh log why the managed-ssh sessions end (exit-signal or dropped
-  # connection). Not part of the execution hash, so it does not re-run anything by itself.
-  verbosity: 4
   activeDeadlineSeconds: 1800
   inventoryRefs:
     - clusterInventory: control-plane
@@ -39,7 +36,9 @@ spec:
       - hosts: control_plane
         gather_facts: false
         # One node at a time, and the first failure stops the rollout: etcd keeps its quorum
-        # while one of three members restarts, never with two down.
+        # while one of three members restarts, never with two down. any_errors_fatal does not
+        # count unreachable hosts, though, so what really guards the next node is the health
+        # check of all members at the start of each batch.
         serial: 1
         any_errors_fatal: true
 
@@ -47,34 +46,15 @@ spec:
         # cannot import (it reaches for dataclasses._is_type, gone in 3.15), so every Python
         # module fails on them before doing anything.
         vars:
+          # The managed-ssh proxy refuses PTYs. With the default `ssh -tt` every session is closed
+          # before it returns any output, and Ansible reports the host unreachable.
+          ansible_ssh_use_tty: false
           # 1.75 MiB. The apiserver's etcd client sends at most 2 MiB, so going beyond that
           # would need an apiserver change too.
           max_request_bytes: 1835008
           dropin: /etc/rancher/k3s/config.yaml.d/50-etcd-max-request-bytes.yaml
-          # Health checks use curl with k3s's own certificates, not `k3s kubectl`: running the k3s
-          # binary inside a managed-ssh session kills the whole session (ssh exits 255 with no
-          # output, even from commands after it), while the same command works in a login shell.
-          tls: /var/lib/rancher/k3s/server/tls
-          api: >-
-            curl -sS --fail --max-time 10 --cacert {{ tls }}/server-ca.crt
-            --cert {{ tls }}/client-admin.crt --key {{ tls }}/client-admin.key https://127.0.0.1:6443
-          etcd: >-
-            curl -sS --fail --max-time 10 --cacert {{ tls }}/etcd/server-ca.crt
-            --cert {{ tls }}/etcd/client.crt --key {{ tls }}/etcd/client.key https://127.0.0.1:2379
-          # The apiserver is ready (which includes its etcd connection) and the local etcd member
-          # reports itself healthy.
-          health_check: >-
-            {{ api }}/readyz && echo && {{ etcd }}/health | grep '"health":"true"'
-          # Plain host Python, not Ansible module code, so Python 3.15 is fine here.
-          node_ready: >-
-            {{ api }}/api/v1/nodes/{{ inventory_hostname }} | python3 -c 'import json, sys;
-            c = {x["type"]: x["status"] for x in json.load(sys.stdin)["status"]["conditions"]};
-            print("Ready:", c.get("Ready")); sys.exit(c.get("Ready") != "True")'
-          # Appended to commands so the shell outlives them. When the command is the last one, the
-          # shell may exec it directly; if it then dies from a signal, ssh exits 255 and Ansible
-          # reports the host unreachable without any output (and any_errors_fatal ignores
-          # unreachable hosts). With this the real exit code (128+signal) comes back as a failure.
-          report_rc: '; rc=$?; echo "exit code: $rc"; exit $rc'
+          # Absolute path: /usr/local/bin is not on the managed-ssh session's PATH.
+          kubectl: /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml
 
         tasks:
           # Run on every control-plane node, not just this one: the operator leaves unreachable
@@ -84,7 +64,7 @@ spec:
             delegate_to: "{{ item }}"
             loop: "{{ groups['control_plane'] }}"
             changed_when: false
-            ansible.builtin.raw: "{{ health_check }} {{ report_rc }}"
+            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz"
 
           - name: Write the etcd drop-in
             register: dropin_result
@@ -117,15 +97,11 @@ spec:
             retries: 60
             delay: 5
             changed_when: false
-            ansible.builtin.raw: "{{ health_check }} {{ report_rc }}"
+            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz"
 
           - name: Wait for this node to be Ready
-            register: node_ready_result
-            until: node_ready_result.rc == 0
-            retries: 60
-            delay: 5
             changed_when: false
-            ansible.builtin.raw: "{{ node_ready }} {{ report_rc }}"
+            ansible.builtin.raw: "{{ kubectl }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=300s"
 
           # etcd logs its configuration when it starts, so the most recent start has to show the
           # new value.
