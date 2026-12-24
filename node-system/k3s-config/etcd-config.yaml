@@ -50,6 +50,11 @@ spec:
           dropin: /etc/rancher/k3s/config.yaml.d/50-etcd-max-request-bytes.yaml
           # Absolute path: /usr/local/bin is not on the managed-ssh session's PATH.
           kubectl: /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml
+          # Appended to commands so the shell outlives them. When the command is the last one, the
+          # shell may exec it directly; if it then dies from a signal, ssh exits 255 and Ansible
+          # reports the host unreachable without any output (and any_errors_fatal ignores
+          # unreachable hosts). With this the real exit code (128+signal) comes back as a failure.
+          report_rc: '; rc=$?; echo "exit code: $rc"; exit $rc'
 
         tasks:
           # Run on every control-plane node, not just this one: the operator leaves unreachable
@@ -59,7 +64,7 @@ spec:
             delegate_to: "{{ item }}"
             loop: "{{ groups['control_plane'] }}"
             changed_when: false
-            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz"
+            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz {{ report_rc }}"
 
           - name: Write the etcd drop-in
             register: dropin_result
@@ -92,11 +97,11 @@ spec:
             retries: 60
             delay: 5
             changed_when: false
-            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz"
+            ansible.builtin.raw: "{{ kubectl }} get --raw /readyz {{ report_rc }}"
 
           - name: Wait for this node to be Ready
             changed_when: false
-            ansible.builtin.raw: "{{ kubectl }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=300s"
+            ansible.builtin.raw: "{{ kubectl }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=300s {{ report_rc }}"
 
           # etcd logs its configuration when it starts, so the most recent start has to show the
           # new value.
