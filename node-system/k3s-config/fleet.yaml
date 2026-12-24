@@ -1,0 +1,12 @@
+defaultNamespace: node-system
+
+# Only the playbook Job pods run here. The privileged managed-SSH proxy pods live in ansible-system.
+namespaceLabels:
+  pod-security.kubernetes.io/enforce: baseline
+
+# A ClusterInventory that resolves before the operator watches node-system, or before the
+# NodeAccessPolicy exists, finds zero hosts. A OneShot plan would then "succeed" without
+# touching any node and never run again.
+dependsOn:
+  - name: homelab-ansible-system-ansible-operator
+  - name: homelab-ansible-system-ansible-operator-extras

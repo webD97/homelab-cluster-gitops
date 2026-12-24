@@ -71,3 +71,5 @@ spec:
 
     - ansible-system/ansible-operator
     - ansible-system/ansible-operator-extras
+
+    - node-system/k3s-config

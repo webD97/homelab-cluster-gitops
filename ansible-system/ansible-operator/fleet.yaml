@@ -14,3 +14,4 @@ helm:
       enabled: false
     watchNamespaces:
       - x509-system
+      - node-system

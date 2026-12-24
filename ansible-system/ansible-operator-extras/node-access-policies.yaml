@@ -1,0 +1,13 @@
+# ClusterInventories in node-system get node-root on the control-plane nodes, and on nothing else.
+apiVersion: ansible.cloudbending.dev/v1beta1
+kind: NodeAccessPolicy
+metadata:
+  name: node-system-control-plane
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: node-system
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists

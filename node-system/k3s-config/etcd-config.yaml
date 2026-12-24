@@ -1,0 +1,102 @@
+apiVersion: ansible.cloudbending.dev/v1beta1
+kind: ClusterInventory
+metadata:
+  name: control-plane
+  namespace: node-system
+spec:
+  hosts:
+    - name: control_plane
+      matchExpressions:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+---
+# Fleet bundles larger than etcd's default request limit of 1.5 MiB cannot be stored (the embedded
+# kube-prometheus-stack chart outgrew it). This raises the limit on every etcd member.
+apiVersion: ansible.cloudbending.dev/v1beta1
+kind: PlaybookPlan
+metadata:
+  name: etcd-config
+  namespace: node-system
+spec:
+  image: docker.io/serversideup/ansible-core:2.21
+  mode: OneShot
+  timeZone: Europe/Berlin
+  # This restarts control-plane nodes, so a failed run waits for a person instead of retrying.
+  # Retry with the ansible.cloudbending.dev/retry annotation.
+  maxAttempts: 1
+  activeDeadlineSeconds: 1800
+  inventoryRefs:
+    - clusterInventory: control-plane
+  template:
+    playbook: |
+      - hosts: control_plane
+        gather_facts: false
+        # One node at a time, and the first failure stops the rollout: etcd keeps its quorum
+        # while one of three members restarts, never with two down.
+        serial: 1
+        any_errors_fatal: true
+
+        vars:
+          # 1.75 MiB. The apiserver's etcd client sends at most 2 MiB, so going beyond that
+          # would need an apiserver change too.
+          max_request_bytes: 1835008
+          dropin: /etc/rancher/k3s/config.yaml.d/50-etcd-max-request-bytes.yaml
+          kubectl: [k3s, kubectl, --kubeconfig, /etc/rancher/k3s/k3s.yaml]
+
+        tasks:
+          # Run on every control-plane node, not just this one: the operator leaves unreachable
+          # nodes out of the run, and delegating to one of those fails here, before anything
+          # is restarted.
+          - name: Check that every control-plane node's apiserver and etcd member are healthy
+            delegate_to: "{{ item }}"
+            loop: "{{ groups['control_plane'] }}"
+            changed_when: false
+            ansible.builtin.command:
+              argv: "{{ kubectl + ['get', '--raw', '/readyz'] }}"
+
+          - name: Write the etcd drop-in
+            register: dropin_result
+            ansible.builtin.copy:
+              dest: "{{ dropin }}"
+              owner: root
+              group: root
+              mode: "0600"
+              content: |
+                # Managed by PlaybookPlan node-system/etcd-config
+                etcd-arg+:
+                  - max-request-bytes={{ max_request_bytes }}
+
+          - name: Restart k3s
+            when: dropin_result is changed
+            ansible.builtin.systemd_service:
+              name: k3s
+              state: restarted
+
+          - name: Wait for the apiserver and etcd member on this node
+            register: readyz
+            until: readyz.rc == 0
+            retries: 60
+            delay: 5
+            changed_when: false
+            ansible.builtin.command:
+              argv: "{{ kubectl + ['get', '--raw', '/readyz'] }}"
+
+          - name: Wait for this node to be Ready
+            changed_when: false
+            ansible.builtin.command:
+              argv: "{{ kubectl + ['wait', '--for=condition=Ready', 'node/' ~ inventory_hostname, '--timeout=300s'] }}"
+
+          # etcd logs its configuration when it starts, so the most recent start has to show the
+          # new value.
+          - name: Check that etcd started with the new limit
+            register: etcd_log
+            changed_when: false
+            failed_when: >-
+              (etcd_log.stdout | regex_findall('"max-request-bytes": *([0-9]+)') | last | default(''))
+              != (max_request_bytes | string)
+            ansible.builtin.command:
+              argv: [journalctl, -u, k3s, -b, -o, cat, --no-pager, --grep, max-request-bytes]
