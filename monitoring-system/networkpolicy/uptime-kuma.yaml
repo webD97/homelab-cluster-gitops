@@ -1,0 +1,106 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: uptime-kuma
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: uptime-kuma
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "3001"
+              protocol: TCP
+  # Derived from the configured monitors. Adding a monitor for a new target
+  # requires a matching rule here.
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    # Ping: homelab-worker-0/-1 (node IPs carry the host/remote-node identity, not a CIDR)
+    - toEntities:
+        - host
+        - remote-node
+      icmps:
+        - fields:
+            - type: 8
+              family: IPv4
+    # Ping: pve, truenas, ccu
+    - toCIDR:
+        - 192.168.37.1/32 # pve
+        - 192.168.37.2/32 # truenas
+        - 192.168.35.1/32 # Homematic CCU
+      icmps:
+        - fields:
+            - type: 8
+              family: IPv4
+    # HTTPS: Home Assistant, Paperless-ngx, Jellyfin (via default-gateway, 192.168.39.1)
+    #
+    # The gateway Service is a Cilium L7 LB: the eBPF datapath skips egress policy
+    # for it and hands the connection to Envoy, which enforces this pod's egress
+    # policy against the *backend pod* Envoy picks (identity + container port).
+    # Rules for 192.168.39.1/32 or the `ingress` entity have no effect; a missing
+    # backend rule shows up as HTTP 403 "Access denied" from Envoy, not a timeout.
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: home-assistant
+            k8s:io.kubernetes.pod.namespace: smart-home
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: paperless-ngx
+            k8s:io.kubernetes.pod.namespace: virtual-office
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: jellyfin
+            k8s:io.kubernetes.pod.namespace: multimedia
+      toPorts:
+        - ports:
+            - port: "8096"
+              protocol: TCP
+    # HTTPS: TrueNAS, CCU
+    - toCIDR:
+        - 192.168.37.2/32 # truenas
+        - 192.168.35.1/32 # Homematic CCU
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # HTTPS: Proxmox VE
+    - toCIDR:
+        - 192.168.37.1/32 # pve
+      toPorts:
+        - ports:
+            - port: "8006"
+              protocol: TCP
+    # TCP: CoreDNS LAN
+    - toCIDR:
+        - 192.168.38.2/32
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: TCP
+    # DNS: Internet (via fritz.box)
+    - toCIDR:
+        - 192.168.32.1/32 # fritz.box
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP

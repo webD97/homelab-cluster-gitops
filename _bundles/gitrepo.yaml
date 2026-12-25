@@ -31,6 +31,7 @@ spec:
     - monitoring-system/kube-prometheus-stack
     - monitoring-system/uptime-kuma
     - monitoring-system/uptime-kuma-extras
+    - monitoring-system/networkpolicy
 
     # - dns-system/pihole
     # - dns-system/external-dns
