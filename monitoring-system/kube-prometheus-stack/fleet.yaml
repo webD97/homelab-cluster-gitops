@@ -27,6 +27,14 @@ helm:
           root_url: https://grafana.homelab.cloudbending.dev/
         security:
           allow_embedding: true
+        # Egress to grafana.com is blocked by the grafana CiliumNetworkPolicy anyway.
+        analytics:
+          reporting_enabled: false
+          check_for_updates: false
+          check_for_plugin_updates: false
+          feedback_links_enabled: false
+        news:
+          news_feed_enabled: false
     prometheus:
       prometheusSpec:
         scrapeInterval: 60s
