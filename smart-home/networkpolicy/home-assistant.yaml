@@ -53,6 +53,13 @@ spec:
         - ports:
             - port: "1900"
               protocol: UDP
+    # Magic Home / Flux LED discovery (flux_led integration, broadcast every 15 min)
+    - toCIDR:
+        - 255.255.255.255/32
+      toPorts:
+        - ports:
+            - port: "48899"
+              protocol: UDP
     # HTTPS APIs on the internet (might have used ChatGPT to generate this list)
     - toCIDRSet:
         - cidr: 0.0.0.0/0
