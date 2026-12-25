@@ -32,6 +32,7 @@ spec:
     - monitoring-system/uptime-kuma
     - monitoring-system/uptime-kuma-extras
     - monitoring-system/networkpolicy
+    - monitoring-system/cilium-o11y
 
     # - dns-system/pihole
     # - dns-system/external-dns

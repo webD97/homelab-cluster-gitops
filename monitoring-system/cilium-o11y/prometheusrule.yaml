@@ -1,0 +1,32 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cilium-policy-drops
+  labels:
+    # kube-prometheus-stack only selects PrometheusRules with this label.
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: cilium-policy
+      rules:
+        # hubble_policy_verdicts_total covers L3/L4 verdicts from the eBPF datapath
+        # and L7 verdicts from Envoy (match="l7/http"), e.g. Gateway clients that
+        # lack an egress rule for the backend pod.
+        - alert: CiliumPolicyDrops
+          expr: |
+            sum by (direction, match, source_namespace, source, destination_namespace, destination) (
+              increase(hubble_policy_verdicts_total{action="dropped"}[10m])
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: >-
+              Cilium is dropping {{ $labels.direction }} traffic
+              {{ $labels.source_namespace }}/{{ $labels.source }} →
+              {{ $labels.destination_namespace }}/{{ $labels.destination }} ({{ $labels.match }})
+            description: >-
+              {{ $value | humanize }} connections dropped by network policy in the last 10 minutes,
+              continuously for at least 10 minutes. Either a policy is missing an allow rule or
+              something is attempting traffic it should not. Inspect with:
+              hubble observe --verdict DROPPED --namespace {{ if eq $labels.direction "egress" }}{{ $labels.source_namespace }}{{ else }}{{ $labels.destination_namespace }}{{ end }}

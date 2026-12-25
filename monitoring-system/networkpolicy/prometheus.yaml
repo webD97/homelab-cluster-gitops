@@ -46,7 +46,8 @@ spec:
         - ports:
             - port: "6443"
               protocol: TCP
-    # kubelet/cAdvisor and node-exporter (hostNetwork) on every node
+    # hostNetwork targets on every node: kubelet/cAdvisor, node-exporter,
+    # cilium-agent, cilium-operator, hubble metrics
     - toEntities:
         - host
         - remote-node
@@ -55,6 +56,12 @@ spec:
             - port: "10250"
               protocol: TCP
             - port: "9100"
+              protocol: TCP
+            - port: "9962"
+              protocol: TCP
+            - port: "9963"
+              protocol: TCP
+            - port: "9965"
               protocol: TCP
     # CoreDNS metrics
     - toEndpoints:

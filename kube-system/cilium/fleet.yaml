@@ -32,8 +32,33 @@ helm:
 
     kubeProxyReplacement: true
 
+    # Restart agents when cilium-config changes; otherwise config edits only
+    # take effect after a manual `rollout restart ds/cilium`.
+    rollOutCiliumPods: true
+
+    # kube-prometheus-stack only selects ServiceMonitors with this label.
+    prometheus:
+      enabled: true
+      serviceMonitor:
+        enabled: true
+        labels:
+          release: kube-prometheus-stack
+
+    # Picked up by the Grafana dashboard sidecar (watches all namespaces).
+    dashboards:
+      enabled: true
+      namespace: monitoring-system
+
     operator:
       replicas: 1
+      prometheus:
+        serviceMonitor:
+          enabled: true
+          labels:
+            release: kube-prometheus-stack
+      dashboards:
+        enabled: true
+        namespace: monitoring-system
 
     gatewayAPI:
       enabled: true
@@ -57,6 +82,25 @@ helm:
         auto:
           method: cronJob
           schedule: "0 3 * * 0"
+      # `source`/`destination` labels come from the *Context options; the bundled
+      # "Network Overview (Namespace)" dashboard filters on the *_namespace labels.
+      # The policy metric also covers Envoy L7 denials (match="l7/http"), e.g. a
+      # client missing a backend rule for a Gateway route.
+      metrics:
+        enabled:
+          - dns
+          - "drop:sourceContext=workload-name|reserved-identity;destinationContext=workload-name|reserved-identity;labelsContext=source_namespace,destination_namespace"
+          - "policy:sourceContext=app|workload-name|pod|reserved-identity;destinationContext=app|workload-name|pod|dns|reserved-identity;labelsContext=source_namespace,destination_namespace"
+          - "flow:labelsContext=source_namespace,destination_namespace"
+          - tcp
+          - icmp
+        serviceMonitor:
+          enabled: true
+          labels:
+            release: kube-prometheus-stack
+        dashboards:
+          enabled: true
+          namespace: monitoring-system
 
     policyAuditMode: "false"
 
