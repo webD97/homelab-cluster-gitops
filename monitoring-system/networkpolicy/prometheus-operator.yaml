@@ -8,9 +8,15 @@ spec:
       app.kubernetes.io/name: kube-prometheus-stack-prometheus-operator
       app.kubernetes.io/component: prometheus-operator
   ingress:
-    # Admission webhooks (PrometheusRule / AlertmanagerConfig validation)
+    # Admission webhooks (PrometheusRule / AlertmanagerConfig validation).
+    # k3s runs the apiserver in the host netns; in tunnel mode its connections to
+    # pods on *other* nodes leave via cilium_host and carry the remote-node
+    # identity (only the node InternalIPs are labelled kube-apiserver), and to
+    # pods on the *same* node they carry host.
     - fromEntities:
         - kube-apiserver
+        - remote-node
+        - host
       toPorts:
         - ports:
             - port: "10250"
