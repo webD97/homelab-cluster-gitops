@@ -1,0 +1,6 @@
+defaultNamespace: mail-system
+
+dependsOn:
+  - selector:
+      matchLabels:
+        sealed-secrets: "true"

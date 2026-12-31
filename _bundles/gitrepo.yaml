@@ -45,6 +45,10 @@ spec:
     - x509-system/cert-manager-issuers
     - x509-system/static-certs
 
+    - mail-system/smtp-relay-credentials
+    - mail-system/smtp-relay
+    - mail-system/networkpolicy
+
     - renovate/renovate-token
     - renovate/renovate-bot
     - renovate/networkpolicy

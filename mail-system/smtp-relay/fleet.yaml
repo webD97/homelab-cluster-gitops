@@ -1,0 +1,14 @@
+defaultNamespace: mail-system
+
+dependsOn:
+  - selector:
+      matchLabels:
+        sealed-secrets: "true"
+
+helm:
+  repo: https://bokysan.github.io/docker-postfix/
+  chart: mail
+  version: 5.2.1
+  releaseName: smtp-relay
+  valuesFiles:
+    - values.yaml

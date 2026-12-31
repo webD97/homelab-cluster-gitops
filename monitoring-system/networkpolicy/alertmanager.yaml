@@ -24,8 +24,8 @@ spec:
         - ports:
             - port: "9093"
               protocol: TCP
-  # Only the "null" receiver is configured. Add egress for any real receiver
-  # (e.g. toFQDNs for a webhook/SMTP target) when notifications get set up.
+  # Only the "null" receiver is configured. Mail can go through the SMTP relay; add
+  # egress for any other receiver (e.g. toFQDNs for a webhook) when it gets set up.
   egress:
     - toEndpoints:
         - matchLabels:
@@ -38,3 +38,11 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: smtp-relay
+            k8s:io.kubernetes.pod.namespace: mail-system
+      toPorts:
+        - ports:
+            - port: "587"
+              protocol: TCP

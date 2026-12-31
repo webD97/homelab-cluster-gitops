@@ -1,0 +1,61 @@
+# Accepts unauthenticated mail from selected pods and LAN hosts and forwards it to
+# Posteo with authentication, so that no client ever sees the Posteo credentials.
+nameOverride: smtp-relay
+fullnameOverride: smtp-relay
+
+# Keys: RELAYHOST_USERNAME, RELAYHOST_PASSWORD, POSTFIX_sender_canonical_maps
+# (static:<alias>). The alias is in there because this repository is public.
+# Restart the StatefulSet after changing the secret; the chart doesn't notice.
+existingSecret: smtp-relay-credentials
+
+config:
+  general:
+    RELAYHOST: "[posteo.de]:587"
+    # Any sender is accepted because sender_canonical_maps rewrites it to the alias.
+    # Posteo refuses senders that don't belong to the account.
+    ALLOW_EMPTY_SENDER_DOMAINS: "true"
+  postfix:
+    myhostname: smtp-relay.homelab.cloudbending.dev
+    # Never hand out the password without a verified certificate for posteo.de.
+    smtp_tls_security_level: secure
+    # Don't offer STARTTLS to clients. The image only has a self-signed certificate,
+    # and clients that use TLS opportunistically would fail to verify it.
+    smtpd_tls_security_level: none
+    # Rewrite the From: header too, not just the envelope sender.
+    local_header_rewrite_clients: permit_mynetworks
+    # At most 60 mails per hour and client IP. Clients in mynetworks are exempt by
+    # default, which would be everyone. LAN clients may share one IP due to SNAT.
+    anvil_rate_time_unit: 3600s
+    smtpd_client_message_rate_limit: "60"
+    smtpd_client_event_limit_exceptions: 127.0.0.0/8
+
+service:
+  type: LoadBalancer
+  port: 587
+  annotations:
+    lbipam.cilium.io/ips: 192.168.39.5
+  spec:
+    # LAN hosts that may send mail. This must be enforced here and not in the
+    # CiliumNetworkPolicy: the announcing node SNATs, so the pod may only see a node IP.
+    # Never leave this empty, that would admit the whole LAN.
+    loadBalancerSourceRanges:
+      - 192.168.37.1/32 # pve
+      - 192.168.37.2/32 # truenas
+    # Cilium doesn't apply the source ranges to node ports, so don't open one.
+    allocateLoadBalancerNodePorts: false
+
+# Mail queue. Block storage instead of the default nfs-csi.
+persistence:
+  enabled: true
+  storageClass: iscsi-csi
+  size: 1Gi
+
+# Would put a timestamp into the pod template and restart Postfix on every deploy.
+recreateOnRedeploy: false
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

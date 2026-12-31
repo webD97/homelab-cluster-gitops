@@ -1,0 +1,45 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: smtp-relay
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: smtp-relay
+  ingress:
+    # The relay has no authentication, so this list decides who may send mail.
+    # Every client also needs a matching egress rule in its own namespace.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: alertmanager
+            k8s:io.kubernetes.pod.namespace: monitoring-system
+      toPorts:
+        - ports:
+            - port: "587"
+              protocol: TCP
+    # LAN clients via the LoadBalancer. Which ones is decided by
+    # loadBalancerSourceRanges in ../smtp-relay/values.yaml.
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "587"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: posteo.de
+      toPorts:
+        - ports:
+            - port: "587"
+              protocol: TCP
