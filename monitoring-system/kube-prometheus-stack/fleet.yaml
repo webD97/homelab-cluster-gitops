@@ -35,6 +35,12 @@ helm:
           feedback_links_enabled: false
         news:
           news_feed_enabled: false
+        # No credentials, TLS or from_address: the relay authenticates to the real mail
+        # server and replaces the sender address, keeping only the name.
+        smtp:
+          enabled: true
+          host: smtp-relay.mail-system.svc.cluster.local:587
+          from_name: Grafana
     prometheus:
       prometheusSpec:
         scrapeInterval: 60s
